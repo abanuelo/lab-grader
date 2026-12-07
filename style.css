@@ -47,6 +47,10 @@ body[data-view="grade"] #view-grade { display: grid; }
 .grade { grid-template-columns: 250px minmax(0, 1fr) 380px; }
 .grade > * { overflow: auto; min-height: 0; }
 #students { background: var(--panel); border-right: 1px solid var(--line); }
+.sortbar { position: sticky; top: 0; z-index: 1; display: flex; gap: 6px; align-items: center; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.sortbar select { flex: 1; min-width: 0; }
+.sortbar input { width: 52px; }
+.grp { padding: 4px 12px; background: var(--bg); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 600; }
 .stu { padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .stu:hover { background: #f0f4ff; }
 .stu.on { background: #e3ebff; box-shadow: inset 3px 0 var(--accent); }

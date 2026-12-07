@@ -57,7 +57,16 @@
   </section>
 
   <section id="view-grade" class="view grade">
-    <aside id="students"></aside>
+    <aside id="students">
+      <div class="sortbar">
+        <select id="sortBy" title="Order of this list (and of ← →)">
+          <option value="roster">Roster order</option>
+          <option value="similar">Group similar work</option>
+        </select>
+        <label id="simMinWrap" title="How alike two submissions must be to share a group. Text everyone has (template, questions) is ignored.">≥ <input id="simMin" type="number" min="5" max="95" step="5">%</label>
+      </div>
+      <div id="stuList"></div>
+    </aside>
     <div id="submission"><p class="muted pad">Load a submissions .zip in Setup.</p></div>
     <aside id="panel"></aside>
   </section>

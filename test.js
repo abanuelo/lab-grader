@@ -80,6 +80,23 @@ assert.strictEqual(G.checkFormula('(B6-B7)/B8', 2, 'z = 2').refs, true);
 assert.strictEqual(G.checkFormula('0.8849', 0.8849, 'z = 1.20: “=norm.s.dist(1.20)” = .8849').match, '.8849');  // not "1"
 assert.strictEqual(G.checkFormula('STANDARDIZE(57,45,12)', 1, 'z = 12 / 12 = 1').match, '1');
 
+// Similar submissions: text everyone shares is ignored; collaborators' shared work groups them, most alike first.
+const tpl = 'Lab 2 Question 1a. Given mean 45 SD 12, score 69. Rationale: ';
+const texts = [
+  tpl + 'z = 2 because the score sits two standard deviations above the mean =STANDARDIZE(69,45,12) 2',
+  tpl + 'I used the table and got 0.9772 so the percentile is about 98 =NORM.S.DIST(2,TRUE) 0.9772',
+  tpl + 'z = 2 since the score sits two standard deviations above the mean =STANDARDIZE(69,45,12) 2',
+  tpl + 'answer is 1.5 =(B6-B7)/B8 1.5',
+  '',
+  tpl + 'I used the table and got 0.9772 so the percentile is about 98 =NORMSDIST(2) 0.9772',
+  tpl + 'z = 2 because the score sits two standard deviations above the mean =STANDARDIZE(69,45,12) 2 collaborators: Jane',
+];
+const sim = G.similarityMatrix(texts);
+assert.ok(sim[0][3] < 0.1 && sim[0][2] > 0.5, 'template alone is not similarity');
+assert.ok(sim[4].every(x => x === 0), 'empty submission matches nothing');
+assert.deepStrictEqual(G.similarGroups(['a', 'b', 'c', 'd', 'e', 'f', 'g'], sim, 0.2).map(g => g.ids), [['b', 'f'], ['a', 'g', 'c']]);
+assert.deepStrictEqual(G.similarGroups(['a', 'b', 'c', 'd', 'e', 'f', 'g'], sim, 0.99), []);
+
 // Gradebook export: layout, fills, formulas, merged total, notes.
 (async () => {
   const grades = { 1001: oneYellow, 1002: { ...twoBlack, note: 'wow' } };

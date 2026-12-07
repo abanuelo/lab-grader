@@ -251,6 +251,48 @@ function formatIssues(paths, expected) {
   return out;
 }
 
+// ---------- Similar submissions ----------
+// TF-IDF cosine over words, numbers, whole formulas and word pairs. Text everyone shares (the template,
+// the questions) gets zero weight, so the score reflects what two submissions have in common beyond that.
+function similarityMatrix(texts) {
+  const docs = texts.map(t => {
+    const w = String(t).toLowerCase().match(/=\S+|\d*\.?\d+|[a-z]+/g) || [], tf = new Map();
+    const add = k => tf.set(k, (tf.get(k) || 0) + 1);
+    w.forEach((x, i) => { add(x); if (i) add(w[i - 1] + ' ' + x); });
+    return tf;
+  });
+  const df = new Map();
+  for (const d of docs) for (const k of d.keys()) df.set(k, (df.get(k) || 0) + 1);
+  const vecs = docs.map(d => {
+    const v = new Map(); let norm = 0;
+    for (const [k, n] of d) { const x = (1 + Math.log(n)) * Math.log(docs.length / df.get(k)); if (x) { v.set(k, x); norm += x * x; } }
+    for (const [k, x] of v) v.set(k, x / Math.sqrt(norm));
+    return v;
+  });
+  return vecs.map(a => vecs.map(b => { let s = 0; for (const [k, x] of a) if (b.has(k)) s += x * b.get(k); return s; }));
+}
+
+// Average-linkage clustering: keep merging the two most similar groups while they average >= threshold.
+// Returns groups of 2+ (most alike first), members ordered so each sits next to what it was merged with.
+// ponytail: O(n³), fine for a class of a few hundred.
+function similarGroups(ids, sim, threshold) {
+  const S = sim.map(r => r.slice()), members = ids.map((_, i) => [i]), alive = ids.map(() => true);
+  for (;;) {
+    let best = -1, a = -1, b = -1;
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++)
+      if (alive[i] && alive[j] && S[i][j] > best) { best = S[i][j]; a = i; b = j; }
+    if (a < 0 || best < threshold) break;
+    const na = members[a].length, nb = members[b].length;
+    for (let k = 0; k < ids.length; k++) if (alive[k]) S[a][k] = S[k][a] = (na * S[a][k] + nb * S[b][k]) / (na + nb);
+    members[a] = members[a].concat(members[b]);
+    alive[b] = false;
+  }
+  const avg = m => { let s = 0, n = 0; for (const i of m) for (const j of m) if (i < j) { s += sim[i][j]; n++; } return s / n; };
+  return members.filter((m, i) => alive[i] && m.length > 1)
+    .map(m => ({ ids: m.map(i => ids[i]), sim: avg(m) }))
+    .sort((x, y) => y.sim - x.sim);
+}
+
 // Canvas import CSV: identity columns + the chosen assignment column, total per student.
 function buildCanvasCsv(roster, colIndex, totals) {
   const pick = r => [...r.slice(0, roster.identityCount), r[colIndex] ?? ''];
@@ -268,5 +310,6 @@ const G = {
   TIERS, parseCsv, parseCanvasRoster, parseCanvasFilename, buildStudents, parseQuestionLabels,
   parseKeyChunks, cellTier, scoreStudent, colLetter, buildGradebook, buildCanvasCsv,
   formulaFunctions, keyFunctions, checkFormula, matchLabel, perQuestion, formatIssues,
+  similarityMatrix, similarGroups,
 };
 if (typeof module !== 'undefined') module.exports = G;

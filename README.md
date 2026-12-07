@@ -19,6 +19,10 @@ Everything runs in the browser. Student files are never uploaded: they're read l
      - a warning when a value was typed in instead of computed.
      - Click a formula to jump to its cell.
    - `↑`/`↓` changes question, `←`/`→` changes student, and `F` fills the remaining questions with full marks.
+   - **Student order** (top of the list): *Roster order*, or *Group similar work*:
+     - Submissions that look alike, such as collaborators', are listed together so you can grade them back to back. `←`/`→` follow this order.
+     - Text everyone shares (the template, the questions) is ignored. `≥ 20%` sets how alike a group must be.
+     - The first time, every file is read to compare them, which takes a few seconds.
 3. **Export**:
    - **Gradebook .xlsx**: two rows per student, colored cells, `SUM` formulas.
    - **Canvas CSV**: for Grades → Import. Only fully graded students get a number.

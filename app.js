@@ -13,7 +13,8 @@ let formulas = [], subKinds = new Set();  // Excel formulas found in the current
 
 function loadState() {
   // Defaults mirror the Lab 2 gradebook: 10 completeness + 5 accuracy points, Excel submissions.
-  const base = { name: '', questions: [], cfg: { cTotal: 10, aTotal: 5 }, expectedExt: 'xlsx', canvasCol: null, grades: {}, fileNames: {} };
+  // sim: pairwise similarity of the submissions in the loaded zip ({ ids, m }), kept so a reload needn't re-read every file.
+  const base = { name: '', questions: [], cfg: { cTotal: 10, aTotal: 5 }, expectedExt: 'xlsx', canvasCol: null, grades: {}, fileNames: {}, sortBy: 'roster', simMin: 0.2, sim: null };
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s) return { ...base, ...s, cfg: { ...base.cfg, ...s.cfg } };  // older saves had per-question cPts/aPts
@@ -71,6 +72,7 @@ function refresh() {
   cur.s = Math.min(cur.s, Math.max(0, students.length - 1));
   cur.q = Math.min(cur.q, Math.max(0, S.questions.length - 1));
   save();
+  if (S.sortBy === 'similar' && !S.sim) compare();
   renderSetup();
   renderHeader();
   if (currentView() === 'grade') renderGrade(true);
@@ -82,6 +84,7 @@ async function onFile(kind, file) {
     await ingest(kind, file);
     await idb('readwrite', st => st.put(file, kind));
     S.fileNames[kind] = file.name;
+    if (kind === 'zip') { S.sim = null; groups = null; }
     if (kind === 'instr' && !S.name) S.name = file.name.replace(/\.docx$/i, '');
     if (kind === 'instr' || (kind === 'key' && !instrLabels.length)) resetQuestions();
     refresh();
@@ -161,15 +164,71 @@ function chip(s, q, i, extra = '') {
   return `<span class="chip ${q.void ? 'void' : ''} ${extra}" data-q="${i}" title="Q${esc(q.label)}"><i class="${TIER_CSS[c] || ''}"></i><i class="${TIER_CSS[a] || ''}"></i></span>`;
 }
 
+// ---------- Similar submissions ----------
+// What a submission is compared on: cell text and formulas for spreadsheets, raw text for Word files.
+async function submissionText(s) {
+  let out = '';
+  for (const path of s.files) {
+    const ext = G.parseCanvasFilename(path).ext;
+    try {
+      const buf = await zip.file(path).async('arraybuffer');
+      if (ext === 'xlsx' || ext === 'xlsm') {
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(buf);
+        wb.eachSheet(ws => ws.eachRow(row => row.eachCell(c => {
+          out += ' ' + c.text + (c.formula ? ' =' + c.formula.replace(/_xlfn\./g, '').replace(/\s+/g, '') : '');
+        })));
+      } else if (ext === 'docx') out += ' ' + (await mammoth.extractRawText({ arrayBuffer: buf })).value;
+    } catch (e) { console.error(path, e); }  // unreadable file: compared as empty, lands in "No close match"
+  }
+  return out;
+}
+
+let groups = null, comparing = false;  // groups: from S.sim at S.simMin, rebuilt when either changes
+async function compare() {
+  if (comparing || !zip) return;
+  comparing = true;
+  try {
+    const subs = students.filter(s => s.files.length), texts = [];
+    for (const s of subs) {
+      toast(`Comparing submissions… ${texts.length + 1}/${subs.length}`, 60000);
+      texts.push(await submissionText(s));
+    }
+    S.sim = { ids: subs.map(s => s.id), m: G.similarityMatrix(texts).map(r => r.map(x => +x.toFixed(3))) };
+    groups = null;
+    save();
+    toast(`Compared ${subs.length} submissions.`);
+  } catch (e) {
+    console.error(e); toast('Could not compare submissions: ' + e.message, 6000);
+  } finally { comparing = false; }
+  renderStudents();
+}
+
+// Sidebar order (also used by ←/→): the roster, or groups of similar work, then the rest, then non-submitters.
+function sections() {
+  const all = students.map((_, i) => i);
+  if (S.sortBy !== 'similar' || !S.sim) return [{ idx: all }];
+  groups = groups || G.similarGroups(S.sim.ids, S.sim.m, S.simMin);
+  const at = new Map(students.map((s, i) => [s.id, i]));
+  const out = groups.map((g, n) => ({ title: `Group ${n + 1} · ${Math.round(g.sim * 100)}% similar`, idx: g.ids.map(id => at.get(id)).filter(i => i != null) }));
+  const used = new Set(out.flatMap(x => x.idx));
+  out.push({ title: 'No close match', idx: all.filter(i => !used.has(i) && students[i].files.length) });
+  out.push({ title: 'No submission', idx: all.filter(i => !students[i].files.length) });
+  return out.filter(x => x.idx.length);
+}
+
 function renderStudents() {
-  $('#students').innerHTML = students.map((s, i) => {
-    const sc = score(s);
+  $('#sortBy').value = S.sortBy;
+  $('#simMin').value = Math.round(S.simMin * 100);
+  $('#simMinWrap').hidden = S.sortBy !== 'similar';
+  $('#stuList').innerHTML = sections().map(sec => (sec.title ? `<div class="grp">${esc(sec.title)}</div>` : '') + sec.idx.map(i => {
+    const s = students[i], sc = score(s);
     return `<div class="stu ${i === cur.s ? 'on' : ''} ${s.files.length ? '' : 'none'}" data-s="${i}">
       <div class="nm">${esc(s.name)}${warnIcon(s)} ${s.late ? '<span class="badge late">LATE</span>' : ''}${s.unmatched ? '<span class="badge">not in roster</span>' : ''}</div>
       <div class="meta">${s.files.length ? `${fmt(sc.total)} / ${fmt(maxPts())}${sc.ungraded ? ` · ${sc.ungraded} left` : ' ✓'}` : 'no submission'}</div>
       <div class="strip">${S.questions.map((q, j) => chip(s, q, j)).join('')}</div>
     </div>`;
-  }).join('') || '<p class="muted pad">No students yet.</p>';
+  }).join('')).join('') || '<p class="muted pad">No students yet.</p>';
 }
 
 function renderPanel() {
@@ -410,10 +469,11 @@ function fillFull() {
 }
 
 function moveStudent(d) {
-  // Arrow keys skip non-submitters (they need no grading); clicking still selects them.
-  let i = cur.s;
-  do { i += d; } while (students[i] && !students[i].files.length);
-  if (students[i]) { cur.s = i; renderGrade(true); }
+  // Arrow keys follow the sidebar order and skip non-submitters (they need no grading); clicking still selects them.
+  const order = sections().flatMap(x => x.idx);
+  let p = order.indexOf(cur.s);
+  do { p += d; } while (order[p] != null && !students[order[p]].files.length);
+  if (order[p] != null) { cur.s = order[p]; renderGrade(true); }
 }
 function moveQuestion(d) {
   const i = cur.q + d;
@@ -482,6 +542,19 @@ $('#clearAll').onclick = async () => {
 $('#exportXlsx').onclick = () => exportXlsx().catch(e => { console.error(e); toast('Export failed: ' + e.message, 6000); });
 $('#exportCsv').onclick = exportCsv;
 
+$('#sortBy').onchange = e => {
+  S.sortBy = e.target.value;
+  e.target.blur();  // so ←/→ move between students again
+  save();
+  if (S.sortBy === 'similar' && !S.sim) compare();
+  renderStudents();
+};
+$('#simMin').onchange = e => {
+  S.simMin = Math.min(95, Math.max(5, +e.target.value || 20)) / 100;
+  groups = null;
+  save();
+  renderStudents();
+};
 $('#students').addEventListener('click', e => {
   const el = e.target.closest('[data-s]');
   if (!el) return;
